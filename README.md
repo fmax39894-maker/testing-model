@@ -1,35 +1,50 @@
-# Telegram Image Bot — Vercel
+# Telegram Image Bot
 
-A webhook-based Telegram bot. It reads image/page URLs from the `IMAGE_LINKS` list in `api/webhook.py`, selects one working image, and sends one photo when `/image` is used in a group. Only `BOT_TOKEN` is needed as a Vercel environment variable.
+A simple Telegram bot with a persistent bottom keyboard containing **/Image** and **/Delete**.
 
-## 1. Put the files on GitHub
+## Features
 
-Upload this folder's contents to a GitHub repository. Open `api/webhook.py` and edit the `IMAGE_LINKS` list near the top. Add one public image or webpage URL per item, keeping each URL in quotes. Direct image URLs and public webpages with Open Graph/Twitter image metadata or ordinary `<img>` tags are supported.
+- `/start` shows the welcome message and bottom reply keyboard.
+- `/image` sends a random public image URL from `images.txt`.
+- `/delete` asks for one confirmation, then deletes images the bot has sent in the current chat.
+- Works in private chats and groups.
+- The person who started a deletion is the only person who can confirm it.
+- No timer and no settings menu.
 
-## 2. Deploy on Vercel
+## Setup
 
-1. Import the GitHub repository into Vercel.
-2. Add only one Environment Variable under Project Settings → Environment Variables:
-   - `BOT_TOKEN`: token from `@BotFather`
-3. Deploy. Your function endpoint will be `https://YOUR-PROJECT.vercel.app/api/webhook`.
+1. Create a bot with Telegram's official **@BotFather** and copy its token.
+2. Add public, direct image URLs to `images.txt`, one URL per line.
+3. Install Python 3.10 or newer.
+4. Install dependencies:
 
-## 3. Register the Telegram webhook
+   ```bash
+   pip install -r requirements.txt
+   ```
 
-Open this URL in a browser after replacing the values:
+5. Set the environment variable `BOT_TOKEN` to your bot token.
+6. Start the bot:
 
-`https://api.telegram.org/botYOUR_BOT_TOKEN/setWebhook?url=https://YOUR-PROJECT.vercel.app/api/webhook`
+   ```bash
+   python main.py
+   ```
 
-Telegram should return `{"ok":true,...}`.
+## Deploy on Render
 
-## 4. Add the bot to a group
+1. Upload this project to a GitHub repository.
+2. In Render, create a **Background Worker** from that repository.
+3. Build command: `pip install -r requirements.txt`
+4. Start command: `python main.py`
+5. Add environment variable `BOT_TOKEN` with your bot token.
+6. Add a persistent disk mounted at `/opt/render/project/src/data`.
+7. Set `DB_PATH` to `/opt/render/project/src/data/bot_data.sqlite3`.
 
-Add the bot to your group and allow it to send photos. In BotFather, use `/setprivacy` and disable privacy if you need the bot to react to `/image` when it is not mentioned; command messages normally work with privacy enabled. Test with `/image`.
+The included `render.yaml` describes this worker and disk. Review the disk/plan options available in your Render account before deploying.
 
-## Notes
+## Important notes
 
-- This is a serverless webhook, not a long-running polling bot.
-- The bot sends one image per `/image` command. It randomizes the URL order and sends the first working image it finds.
-- Some websites block automated access or load images with JavaScript; those pages may not work. Use direct, publicly accessible image URLs when possible.
-- The image must be publicly accessible to Telegram's servers. The bot does not bypass logins, paywalls, or access restrictions.
-- Do not commit your bot token to GitHub. Store it only in Vercel environment variables.
-- Vercel's serverless functions have execution limits. Large URL lists or slow websites may time out; keep the list reasonably sized.
+- The bot needs to be running continuously for polling. A Render Background Worker is suitable; a Vercel serverless function by itself is not.
+- Image URLs must be publicly reachable direct image URLs (for example, ending in `.jpg`, `.png`, or `.webp`). Some image-hosting pages are not direct image URLs.
+- The bot can normally delete its own messages in chats. Telegram may reject deletion of very old messages or messages already deleted.
+- The bot tracks only images it sends after this version is running. It cannot delete older images sent before deployment.
+- Keep `BOT_TOKEN` secret. Never commit it to GitHub.

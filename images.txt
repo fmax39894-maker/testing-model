@@ -1,1 +1,2 @@
-# Image links are now configured in api/webhook.py under IMAGE_LINKS.
+# Add one public direct image URL per line.
+# Example: https://example.com/photo.jpg
