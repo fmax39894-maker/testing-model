@@ -2,14 +2,11 @@ import json
 import os
 import random
 import re
-import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 BOT_TOKEN = os.environ["BOT_TOKEN"]
-UPSTASH_URL = os.environ["UPSTASH_REDIS_REST_URL"].rstrip("/")
-UPSTASH_TOKEN = os.environ["UPSTASH_REDIS_REST_TOKEN"]
 WEBHOOK_SECRET = os.environ.get("WEBHOOK_SECRET", "")
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -25,18 +22,6 @@ def telegram(method, payload):
     )
     with urllib.request.urlopen(req, timeout=25) as response:
         return json.loads(response.read().decode())
-
-
-def redis(command):
-    url = UPSTASH_URL + "/" + "/".join(
-        urllib.parse.quote(str(part), safe="") for part in command
-    )
-    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {UPSTASH_TOKEN}"})
-    with urllib.request.urlopen(req, timeout=15) as response:
-        result = json.loads(response.read().decode())
-    if result.get("error"):
-        raise RuntimeError(result["error"])
-    return result.get("result")
 
 
 def image_links():
@@ -70,12 +55,6 @@ def send_message(chat_id, text, reply_markup=None):
     return telegram("sendMessage", payload)
 
 
-def remember(chat_id, message_id):
-    key = f"imagebot:sent:{chat_id}"
-    redis(["LPUSH", key, message_id])
-    redis(["LTRIM", key, 0, 999])
-
-
 def send_image(chat_id):
     links = image_links()
     if not links:
@@ -84,73 +63,10 @@ def send_image(chat_id):
     for url in random.sample(links, min(6, len(links))):
         try:
             result = telegram("sendPhoto", {"chat_id": chat_id, "photo": url})
-            message_id = result["result"]["message_id"]
-            remember(chat_id, message_id)
             return
         except Exception:
             continue
     send_message(chat_id, "I couldn't send an image. Please check that your links are public direct image URLs.")
-
-
-def ask_delete(chat_id, user_id):
-    ids = redis(["LRANGE", f"imagebot:sent:{chat_id}", 0, 999]) or []
-    if not ids:
-        send_message(chat_id, "There are no tracked images from this bot in this chat.")
-        return
-    markup = {
-        "inline_keyboard": [[
-            {"text": "Yes, delete images", "callback_data": f"yes|{user_id}|{chat_id}"},
-            {"text": "Cancel", "callback_data": f"no|{user_id}|{chat_id}"}
-        ]]
-    }
-    send_message(chat_id, f"Delete the {len(ids)} image(s) sent by this bot in this chat?", markup)
-
-
-def handle_callback(query):
-    data = query.get("data", "")
-    try:
-        action, owner, chat_id = data.split("|")
-        owner, chat_id = int(owner), int(chat_id)
-    except Exception:
-        telegram("answerCallbackQuery", {"callback_query_id": query["id"], "text": "Invalid confirmation."})
-        return
-
-    if query["from"]["id"] != owner:
-        telegram("answerCallbackQuery", {
-            "callback_query_id": query["id"],
-            "text": "Only the person who requested deletion can confirm.",
-            "show_alert": True
-        })
-        return
-
-    telegram("answerCallbackQuery", {"callback_query_id": query["id"]})
-    if action == "no":
-        telegram("editMessageText", {
-            "chat_id": query["message"]["chat"]["id"],
-            "message_id": query["message"]["message_id"],
-            "text": "Deletion cancelled. Your images were not deleted."
-        })
-        return
-
-    key = f"imagebot:sent:{chat_id}"
-    ids = redis(["LRANGE", key, 0, 999]) or []
-    deleted = 0
-    failed = 0
-    for message_id in ids:
-        try:
-            telegram("deleteMessage", {"chat_id": chat_id, "message_id": int(message_id)})
-            deleted += 1
-        except Exception:
-            failed += 1
-    redis(["DEL", key])
-    text = f"Done. Deleted {deleted} image(s)."
-    if failed:
-        text += f"\n{failed} could not be deleted (possibly too old or already removed)."
-    telegram("editMessageText", {
-        "chat_id": query["message"]["chat"]["id"],
-        "message_id": query["message"]["message_id"],
-        "text": text
-    })
 
 
 def process_update(update):
@@ -166,7 +82,7 @@ def process_update(update):
     command = message["text"].strip().split()[0].lower().split("@", 1)[0]
 
     keyboard = {
-        "keyboard": [[{"text": "/Image"}, {"text": "/Delete"}]],
+        "keyboard": [[{"text": "/Image"}]],
         "resize_keyboard": True,
         "is_persistent": True
     }
@@ -174,13 +90,11 @@ def process_update(update):
     if command == "/start":
         send_message(
             chat_id,
-            "Welcome to Image Bot! 👋\n\nTap /Image to receive a random image.\nTap /Delete to delete the images this bot has sent in this chat.",
+            "Welcome to Image Bot! 👋\n\nTap /Image to receive a random image.",
             keyboard
         )
     elif command.startswith("/image"):
         send_image(chat_id)
-    elif command.startswith("/delete"):
-        ask_delete(chat_id, user_id)
 
 
 class handler(BaseHTTPRequestHandler):
