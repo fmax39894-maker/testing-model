@@ -1,6 +1,7 @@
 import json
 import os
 import random
+import re
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler
@@ -39,12 +40,27 @@ def redis(command):
 
 
 def image_links():
+    """Read URLs from plain lines or quoted/comma-separated list-style data."""
     if not IMAGE_FILE.exists():
         return []
-    return [
-        line.strip() for line in IMAGE_FILE.read_text(encoding="utf-8").splitlines()
-        if line.strip().startswith(("https://", "http://")) and not line.lstrip().startswith("#")
-    ]
+
+    links = []
+    seen = set()
+    for line in IMAGE_FILE.read_text(encoding="utf-8").splitlines():
+        # Ignore full-line comments and remove trailing inline comments.
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        line = line.split(" #", 1)[0]
+
+        # Accept: https://..., "https://...", 'https://...',
+        # and list-style entries such as ["https://...", ...].
+        for match in re.findall(r"https?://[^\s\"'<>]+", line, flags=re.IGNORECASE):
+            url = match.rstrip(",;)]}>")
+            if url and url not in seen:
+                seen.add(url)
+                links.append(url)
+    return links
 
 
 def send_message(chat_id, text, reply_markup=None):
@@ -147,7 +163,7 @@ def process_update(update):
         return
     chat_id = message["chat"]["id"]
     user_id = message["from"]["id"]
-    command = message["text"].strip().split()[0].lower()
+    command = message["text"].strip().split()[0].lower().split("@", 1)[0]
 
     keyboard = {
         "keyboard": [[{"text": "/Image"}, {"text": "/Delete"}]],
@@ -155,7 +171,7 @@ def process_update(update):
         "is_persistent": True
     }
 
-    if command in ("/start", "/start@"):
+    if command == "/start":
         send_message(
             chat_id,
             "Welcome to Image Bot! 👋\n\nTap /Image to receive a random image.\nTap /Delete to delete the images this bot has sent in this chat.",
