@@ -1,2 +1,2 @@
-# Add one public direct image URL per line.
+# Put one public direct image URL per line.
 # Example: https://example.com/photo.jpg

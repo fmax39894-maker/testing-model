@@ -1,50 +1,52 @@
-# Telegram Image Bot
+# Telegram Image Bot — Vercel Webhook Edition
 
-A simple Telegram bot with a persistent bottom keyboard containing **/Image** and **/Delete**.
+This version uses a Telegram webhook and Vercel serverless functions. No always-on server or background worker is needed.
 
 ## Features
+- `/start` displays a persistent bottom keyboard: `/Image` and `/Delete`.
+- `/Image` sends a random image from `images.txt`.
+- `/Delete` asks once for confirmation, then deletes the bot's tracked images in the current chat.
+- Works in groups and private chats.
+- The person who requested deletion is the only person who can confirm.
+- No settings and no automatic timer.
 
-- `/start` shows the welcome message and bottom reply keyboard.
-- `/image` sends a random public image URL from `images.txt`.
-- `/delete` asks for one confirmation, then deletes images the bot has sent in the current chat.
-- Works in private chats and groups.
-- The person who started a deletion is the only person who can confirm it.
-- No timer and no settings menu.
+## 1. Add image links
+Put public direct image URLs in `images.txt`, one per line. Do not put quotes or commas around them.
 
-## Setup
+## 2. Deploy to Vercel
+1. Upload all project files and the `api` folder to the root of a GitHub repository.
+2. Import that repository into Vercel.
+3. Add these Environment Variables in Vercel Project Settings → Environment Variables:
+   - `BOT_TOKEN` — token from @BotFather
+   - `UPSTASH_REDIS_REST_URL` — Upstash Redis REST URL
+   - `UPSTASH_REDIS_REST_TOKEN` — Upstash Redis REST token
+   - `WEBHOOK_SECRET` — optional random secret containing letters/numbers/underscore (if set, use the same value in the webhook setup request)
+4. Redeploy after adding environment variables.
 
-1. Create a bot with Telegram's official **@BotFather** and copy its token.
-2. Add public, direct image URLs to `images.txt`, one URL per line.
-3. Install Python 3.10 or newer.
-4. Install dependencies:
+## 3. Create free/available Upstash Redis database
+Vercel functions are stateless, so the bot needs external persistent storage to remember which image message IDs it sent.
+1. Create an Upstash Redis database in the Upstash console.
+2. Copy its REST URL and REST token into the Vercel environment variables above.
+3. Redeploy.
 
-   ```bash
-   pip install -r requirements.txt
-   ```
+## 4. Set Telegram webhook
+After deployment, copy your Vercel domain, e.g. `https://YOUR-PROJECT.vercel.app`.
 
-5. Set the environment variable `BOT_TOKEN` to your bot token.
-6. Start the bot:
+Open this URL in a browser, replacing values:
+`https://api.telegram.org/botYOUR_BOT_TOKEN/setWebhook?url=https://YOUR-PROJECT.vercel.app/api/webhook`
 
-   ```bash
-   python main.py
-   ```
+If you set `WEBHOOK_SECRET`, use this URL instead (URL-encode the secret if it contains special characters):
+`https://api.telegram.org/botYOUR_BOT_TOKEN/setWebhook?url=https://YOUR-PROJECT.vercel.app/api/webhook&secret_token=YOUR_WEBHOOK_SECRET`
 
-## Deploy on Render
+Telegram should return `{"ok":true,"result":true,...}`.
 
-1. Upload this project to a GitHub repository.
-2. In Render, create a **Background Worker** from that repository.
-3. Build command: `pip install -r requirements.txt`
-4. Start command: `python main.py`
-5. Add environment variable `BOT_TOKEN` with your bot token.
-6. Add a persistent disk mounted at `/opt/render/project/src/data`.
-7. Set `DB_PATH` to `/opt/render/project/src/data/bot_data.sqlite3`.
+## 5. Test
+Open your bot and send `/start`, then `/Image`, then `/Delete`.
+In groups, make the bot an administrator with permission to delete its own messages if required by the group configuration.
 
-The included `render.yaml` describes this worker and disk. Review the disk/plan options available in your Render account before deploying.
-
-## Important notes
-
-- The bot needs to be running continuously for polling. A Render Background Worker is suitable; a Vercel serverless function by itself is not.
-- Image URLs must be publicly reachable direct image URLs (for example, ending in `.jpg`, `.png`, or `.webp`). Some image-hosting pages are not direct image URLs.
-- The bot can normally delete its own messages in chats. Telegram may reject deletion of very old messages or messages already deleted.
-- The bot tracks only images it sends after this version is running. It cannot delete older images sent before deployment.
-- Keep `BOT_TOKEN` secret. Never commit it to GitHub.
+## Notes
+- No server worker is needed; Vercel invokes the webhook function when Telegram sends updates.
+- Redis is required for reliable tracking across serverless invocations. Without it, the bot cannot reliably remember images sent in earlier requests.
+- Telegram may refuse to delete messages older than its deletion time limit or messages already removed.
+- This tracks images sent after this webhook version is connected, not images sent by an older bot.
+- Never publish your bot token or Upstash token in GitHub.
